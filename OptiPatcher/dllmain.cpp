@@ -2286,17 +2286,29 @@ static void CheckForPatch()
     }
 
     // Planet Coaster 2
-    // Same Cobra engine vendor gate as JWE3 (cmp [rbp+3B0h], 1002h; je), NOP the 6-byte je
     else if (exeName == "planetcoaster2.exe")
     {
+        // Cobra engine AMD vendor gate (same as JWE3): cmp [rbp+3B0h], 1002h; je -> NOP the 6-byte je
         std::string_view pattern("81 BD B0 03 00 00 02 10 00 00 0F 84 ? ? ? ?");
         auto patchAddress = (void*) scanner::GetAddressFromWholeModule(exeModule, pattern, 10);
+
+        // Adapter loop that looks for an NVIDIA GPU: cmp [rsp+4Ch], 10DEh; je -> make the je unconditional (74 -> EB)
+        std::string_view pattern2("81 7C 24 4C DE 10 00 00 74 ?");
+        auto patchAddress2 = (void*) scanner::GetAddressFromWholeModule(exeModule, pattern2, 8);
+
         if (patchAddress != nullptr)
         {
             std::vector<BYTE> patch = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
             patcher::PatchAddress(patchAddress, &patch);
-            _patchResult = true;
         }
+
+        if (patchAddress2 != nullptr)
+        {
+            std::vector<BYTE> patch2 = { 0xEB };
+            patcher::PatchAddress(patchAddress2, &patch2);
+        }
+
+        _patchResult = patchAddress != nullptr && patchAddress2 != nullptr;
     }
 
     // Red Dead Redemption 2
