@@ -2285,6 +2285,20 @@ static void CheckForPatch()
         }
     }
 
+    // Planet Coaster 2
+    // Same Cobra engine vendor gate as JWE3 (cmp [rbp+3B0h], 1002h; je), NOP the 6-byte je
+    else if (exeName == "planetcoaster2.exe")
+    {
+        std::string_view pattern("81 BD B0 03 00 00 02 10 00 00 0F 84 ? ? ? ?");
+        auto patchAddress = (void*) scanner::GetAddressFromWholeModule(exeModule, pattern, 10);
+        if (patchAddress != nullptr)
+        {
+            std::vector<BYTE> patch = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
+            patcher::PatchAddress(patchAddress, &patch);
+            _patchResult = true;
+        }
+    }
+
     // Red Dead Redemption 2
     else if (exeName == "rdr2.exe")
     {
