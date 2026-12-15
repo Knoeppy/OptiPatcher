@@ -5,6 +5,9 @@
 #include "Patcher.h"
 #include "Scanner.h"
 
+#include <fstream>
+#include <string>
+
 static bool _patchResult = false;
 
 extern "C" __declspec(dllexport) bool PatchResult() { return _patchResult; }
@@ -2288,13 +2291,21 @@ static void CheckForPatch()
     // Planet Coaster 2
     else if (exeName == "planetcoaster2.exe")
     {
+        // Experiment toggles: optional text file "OptiPatcher_PC2.txt" next to the exe, e.g. "1", "2" or "12"
+        std::string toggles;
+        {
+            std::ifstream toggleFile(Util::ExePath().parent_path() / "OptiPatcher_PC2.txt");
+            if (toggleFile)
+                std::getline(toggleFile, toggles);
+        }
+        auto toggled = [&](char c) { return toggles.find(c) != std::string::npos; };
+
         // Cobra engine AMD vendor gate (same as JWE3): cmp [rbp+3B0h], 1002h; je -> NOP the 6-byte je
         std::string_view pattern("81 BD B0 03 00 00 02 10 00 00 0F 84 ? ? ? ?");
         auto patchAddress = (void*) scanner::GetAddressFromWholeModule(exeModule, pattern, 10);
 
         // Vendor ID -> internal vendor enum (1 = NVIDIA, 2 = AMD, 3 = Intel, 4 = other).
-        // The renderer takes NVIDIA-only paths when the enum is 1, which breaks on AMD hardware
-        // when the GPU is spoofed. Store 2 (AMD) instead of 1 when the vendor ID is 0x10DE.
+        // Store 2 (AMD) instead of 1 when the vendor ID is 0x10DE, so a spoofed GPU doesn't take NVIDIA-only render paths.
         std::string_view pattern2("3D DE 10 00 00 75 13 C7 05 ? ? ? ? 01 00 00 00");
         auto patchAddress2 = (void*) scanner::GetAddressFromWholeModule(exeModule, pattern2, 13);
 
@@ -2310,7 +2321,43 @@ static void CheckForPatch()
             patcher::PatchAddress(patchAddress2, &patch2);
         }
 
-        _patchResult = patchAddress != nullptr && patchAddress2 != nullptr;
+        bool ok = patchAddress != nullptr && patchAddress2 != nullptr;
+
+        // Toggle 1: always set the NVIDIA-only flag byte [obj+0x86] in the visibility buffer pass setup
+        // (cmp [vendorEnum], 1; jne -> NOP the jne)
+        if (toggled('1'))
+        {
+            std::string_view pattern3("83 3D ? ? ? ? 01 75 0E 48 8B 87 80 00 00 00 C6 80 86 00 00 00 01");
+            auto patchAddress3 = (void*) scanner::GetAddressFromWholeModule(exeModule, pattern3, 7);
+            if (patchAddress3 != nullptr)
+            {
+                std::vector<BYTE> patch3 = { 0x90, 0x90 };
+                patcher::PatchAddress(patchAddress3, &patch3);
+            }
+            else
+            {
+                ok = false;
+            }
+        }
+
+        // Toggle 2: always clear the flag byte [rcx+0x80] that is only cleared for NVIDIA
+        // (cmp eax, 1; jne -> NOP the jne)
+        if (toggled('2'))
+        {
+            std::string_view pattern4("8B 05 ? ? ? ? 83 F8 01 75 0D C6 81 80 00 00 00 00 8B 05 ? ? ? ? 83 F8 03");
+            auto patchAddress4 = (void*) scanner::GetAddressFromWholeModule(exeModule, pattern4, 9);
+            if (patchAddress4 != nullptr)
+            {
+                std::vector<BYTE> patch4 = { 0x90, 0x90 };
+                patcher::PatchAddress(patchAddress4, &patch4);
+            }
+            else
+            {
+                ok = false;
+            }
+        }
+
+        _patchResult = ok;
     }
 
     // Red Dead Redemption 2
