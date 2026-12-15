@@ -2291,7 +2291,7 @@ static void CheckForPatch()
     // Planet Coaster 2
     else if (exeName == "planetcoaster2.exe")
     {
-        // Experiment toggles: optional text file "OptiPatcher_PC2.txt" next to the exe, e.g. "1", "2" or "12"
+        // Experiment toggles: optional text file "OptiPatcher_PC2.txt" next to the exe, first line = letters/digits to enable
         std::string toggles;
         {
             std::ifstream toggleFile(Util::ExePath().parent_path() / "OptiPatcher_PC2.txt");
@@ -2300,62 +2300,41 @@ static void CheckForPatch()
         }
         auto toggled = [&](char c) { return toggles.find(c) != std::string::npos; };
 
+        auto apply = [&](std::string_view pat, int offset, const std::vector<BYTE>& bytes) -> bool
+        {
+            auto address = (void*) scanner::GetAddressFromWholeModule(exeModule, pat, offset);
+            if (address == nullptr)
+                return false;
+            patcher::PatchAddress(address, &bytes);
+            return true;
+        };
+
         // Cobra engine AMD vendor gate (same as JWE3): cmp [rbp+3B0h], 1002h; je -> NOP the 6-byte je
-        std::string_view pattern("81 BD B0 03 00 00 02 10 00 00 0F 84 ? ? ? ?");
-        auto patchAddress = (void*) scanner::GetAddressFromWholeModule(exeModule, pattern, 10);
+        bool ok = apply("81 BD B0 03 00 00 02 10 00 00 0F 84 ? ? ? ?", 10, { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 });
 
-        // Vendor ID -> internal vendor enum (1 = NVIDIA, 2 = AMD, 3 = Intel, 4 = other).
-        // Store 2 (AMD) instead of 1 when the vendor ID is 0x10DE, so a spoofed GPU doesn't take NVIDIA-only render paths.
-        std::string_view pattern2("3D DE 10 00 00 75 13 C7 05 ? ? ? ? 01 00 00 00");
-        auto patchAddress2 = (void*) scanner::GetAddressFromWholeModule(exeModule, pattern2, 13);
+        // 'e': vendor ID -> vendor enum (1 = NVIDIA, 2 = AMD, 3 = Intel, 4 = other): store 2 instead of 1 for 0x10DE
+        if (toggled('e'))
+            ok = apply("3D DE 10 00 00 75 13 C7 05 ? ? ? ? 01 00 00 00", 13, { 0x02 }) && ok;
 
-        if (patchAddress != nullptr)
-        {
-            std::vector<BYTE> patch = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
-            patcher::PatchAddress(patchAddress, &patch);
-        }
-
-        if (patchAddress2 != nullptr)
-        {
-            std::vector<BYTE> patch2 = { 0x02 };
-            patcher::PatchAddress(patchAddress2, &patch2);
-        }
-
-        bool ok = patchAddress != nullptr && patchAddress2 != nullptr;
-
-        // Toggle 1: always set the NVIDIA-only flag byte [obj+0x86] in the visibility buffer pass setup
-        // (cmp [vendorEnum], 1; jne -> NOP the jne)
+        // '1': always set NVIDIA-only flag [obj+0x86] in the visibility buffer pass setup (cmp [vendorEnum], 1; jne -> NOP)
         if (toggled('1'))
-        {
-            std::string_view pattern3("83 3D ? ? ? ? 01 75 0E 48 8B 87 80 00 00 00 C6 80 86 00 00 00 01");
-            auto patchAddress3 = (void*) scanner::GetAddressFromWholeModule(exeModule, pattern3, 7);
-            if (patchAddress3 != nullptr)
-            {
-                std::vector<BYTE> patch3 = { 0x90, 0x90 };
-                patcher::PatchAddress(patchAddress3, &patch3);
-            }
-            else
-            {
-                ok = false;
-            }
-        }
+            ok = apply("83 3D ? ? ? ? 01 75 0E 48 8B 87 80 00 00 00 C6 80 86 00 00 00 01", 7, { 0x90, 0x90 }) && ok;
 
-        // Toggle 2: always clear the flag byte [rcx+0x80] that is only cleared for NVIDIA
-        // (cmp eax, 1; jne -> NOP the jne)
+        // '2': always clear flag [rcx+0x80] that is only cleared for NVIDIA (cmp eax, 1; jne -> NOP)
         if (toggled('2'))
-        {
-            std::string_view pattern4("8B 05 ? ? ? ? 83 F8 01 75 0D C6 81 80 00 00 00 00 8B 05 ? ? ? ? 83 F8 03");
-            auto patchAddress4 = (void*) scanner::GetAddressFromWholeModule(exeModule, pattern4, 9);
-            if (patchAddress4 != nullptr)
-            {
-                std::vector<BYTE> patch4 = { 0x90, 0x90 };
-                patcher::PatchAddress(patchAddress4, &patch4);
-            }
-            else
-            {
-                ok = false;
-            }
-        }
+            ok = apply("8B 05 ? ? ? ? 83 F8 01 75 0D C6 81 80 00 00 00 00 8B 05 ? ? ? ? 83 F8 03", 9, { 0x90, 0x90 }) && ok;
+
+        // '3': always apply the AMD-only "+2" (cmp [vendorEnum], 2; jne -> NOP), possibly a LOD offset
+        if (toggled('3'))
+            ok = apply("83 3D ? ? ? ? 02 48 8B 05 ? ? ? ? 48 8B 88 58 0C 09 00 48 8B 81 C8 1D 00 00 75 04 48 83 C0 02", 28, { 0x90, 0x90 }) && ok;
+
+        // '4': always apply the AMD-only "& 1" (cmp [vendorEnum], 2; jne -> NOP)
+        if (toggled('4'))
+            ok = apply("83 3D ? ? ? ? 02 75 09 41 83 E1 01 46 89 4C 28 54", 7, { 0x90, 0x90 }) && ok;
+
+        // 'x': self-test, makes PatchResult false so "(OP)" disappears if (and only if) the toggle file is being read
+        if (toggled('x'))
+            ok = false;
 
         _patchResult = ok;
     }
