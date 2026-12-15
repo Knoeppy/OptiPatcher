@@ -2286,17 +2286,31 @@ static void CheckForPatch()
     }
 
     // Planet Coaster 2
-    // Same Cobra engine vendor gate as JWE3 (cmp [rbp+3B0h], 1002h; je), NOP the 6-byte je
     else if (exeName == "planetcoaster2.exe")
     {
+        // Cobra engine AMD vendor gate (same as JWE3): cmp [rbp+3B0h], 1002h; je -> NOP the 6-byte je
         std::string_view pattern("81 BD B0 03 00 00 02 10 00 00 0F 84 ? ? ? ?");
         auto patchAddress = (void*) scanner::GetAddressFromWholeModule(exeModule, pattern, 10);
+
+        // Vendor ID -> internal vendor enum (1 = NVIDIA, 2 = AMD, 3 = Intel, 4 = other).
+        // The renderer takes NVIDIA-only paths when the enum is 1, which breaks on AMD hardware
+        // when the GPU is spoofed. Store 2 (AMD) instead of 1 when the vendor ID is 0x10DE.
+        std::string_view pattern2("3D DE 10 00 00 75 13 C7 05 ? ? ? ? 01 00 00 00");
+        auto patchAddress2 = (void*) scanner::GetAddressFromWholeModule(exeModule, pattern2, 13);
+
         if (patchAddress != nullptr)
         {
             std::vector<BYTE> patch = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
             patcher::PatchAddress(patchAddress, &patch);
-            _patchResult = true;
         }
+
+        if (patchAddress2 != nullptr)
+        {
+            std::vector<BYTE> patch2 = { 0x02 };
+            patcher::PatchAddress(patchAddress2, &patch2);
+        }
+
+        _patchResult = patchAddress != nullptr && patchAddress2 != nullptr;
     }
 
     // Red Dead Redemption 2
