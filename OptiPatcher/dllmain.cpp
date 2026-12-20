@@ -2301,6 +2301,29 @@ static void CheckForPatch()
         }
     }
 
+    // Planet Coaster 2
+    // Needs OptiScaler's DXGI spoofing enabled (Dxgi=true): the DLSS option stays hidden on AMD without it
+    else if (exeName == "planetcoaster2.exe")
+    {
+        auto apply = [&](std::string_view pat, int offset, const std::vector<BYTE>& bytes) -> bool
+        {
+            auto address = (void*) scanner::GetAddressFromWholeModule(exeModule, pat, offset);
+            if (address == nullptr)
+                return false;
+            patcher::PatchAddress(address, &bytes);
+            return true;
+        };
+
+        // Cobra engine AMD vendor gate (same as JWE3): cmp [rbp+3B0h], 1002h; je -> NOP the 6-byte je
+        bool ok = apply("81 BD B0 03 00 00 02 10 00 00 0F 84 ? ? ? ?", 10, { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 });
+
+        // With a spoofed NVIDIA GPU the game's "AMD or Intel" flag is 0, which gives LOD problems and rendering
+        // artifacts on AMD hardware. Force it to 1: setbe r8b -> mov r8b, 1; nop
+        ok = apply("8D 41 FE 83 F8 01 48 8B 82 50 01 00 00 41 0F 96 C0 80 B8 D9 1C 00 00 00", 13, { 0x41, 0xB0, 0x01, 0x90 }) && ok;
+
+        _patchResult = ok;
+    }
+
     // Red Dead Redemption 2
     else if (exeName == "rdr2.exe")
     {
