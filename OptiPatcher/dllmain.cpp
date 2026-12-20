@@ -2332,6 +2332,10 @@ static void CheckForPatch()
         if (toggled('4'))
             ok = apply("83 3D ? ? ? ? 02 75 09 41 83 E1 01 46 89 4C 28 54", 7, { 0x90, 0x90 }) && ok;
 
+        // '5': force the "AMD or Intel" flag (setbe r8b) to 1 without changing the vendor enum
+        if (toggled('5'))
+            ok = apply("8D 41 FE 83 F8 01 48 8B 82 50 01 00 00 41 0F 96 C0 80 B8 D9 1C 00 00 00", 13, { 0x41, 0xB0, 0x01, 0x90 }) && ok;
+
         // 'x': self-test, makes PatchResult false so "(OP)" disappears if (and only if) the toggle file is being read
         if (toggled('x'))
             ok = false;
